@@ -1178,6 +1178,56 @@ def validate_outline_ending_progression(rows):
         )
 
 
+def repair_near_duplicate_outline_beats(rows, error, registry, max_attempts=2):
+    """Repair only the later beat in a detected duplicate pair; preserve the other 49 beats."""
+    match = re.search(r"Outline beats (\\d+) and (\\d+) (?:are near-identical|repeat the same event)", str(error))
+    if not match or not isinstance(rows, list) or len(rows) != 50:
+        return None
+    first_no, later_no = map(int, match.groups())
+    first = str(rows[first_no - 1].get("beat", ""))
+    later = str(rows[later_no - 1].get("beat", ""))
+    registry_names = [str(item.get("name", "")).strip() for item in registry if isinstance(item, dict)]
+    context = {
+        "previous_beat": str(rows[max(0, later_no - 2)].get("beat", "")),
+        "rejected_beat": later,
+        "next_beat": str(rows[min(49, later_no)].get("beat", "")),
+    }
+    prompt = (
+        "Rewrite ONLY the later outline beat so it describes a genuinely different concrete event. "
+        "Keep story continuity and use only exact registered names. Do not repeat the earlier event, "
+        "and do not merely paraphrase it. Choose a new action, decision, clue, or consequence that "
+        "moves the plot forward and fits between the neighboring beats. Return exactly one numbered "
+        "line in this format: " + str(later_no).zfill(2) + " | [8-45 words]. No commentary.\\n"
+        + "EARLIER BEAT (must not repeat): " + first + "\\n"
+        + "CONTEXT: " + json.dumps(context, ensure_ascii=False) + "\\n"
+        + "REGISTERED CAST: " + json.dumps(registry_names, ensure_ascii=False)
+    )
+    for _ in range(max_attempts):
+        try:
+            answer = cf_text(prompt, max_tokens=180)
+        except Exception as exc:
+            logging.warning("Focused duplicate-beat repair request failed: %s", exc)
+            return None
+        parsed = re.search(r"^\\s*" + str(later_no) + r"\\s*[|.)-]\\s*(.*?)\\s*$", answer, re.MULTILINE)
+        if not parsed:
+            continue
+        replacement = parsed.group(1).strip()
+        if not 8 <= len(replacement.split()) <= 45:
+            continue
+        normalized = lambda value: re.sub(r"[^a-z0-9 ]", "", value.lower()).strip()
+        if difflib.SequenceMatcher(None, normalized(first), normalized(replacement)).ratio() >= 0.91:
+            prompt += "\\nRejected: replacement still resembles the earlier beat. Choose a different plot action, not a synonym rewrite."
+            continue
+        repaired = [dict(item) for item in rows]
+        repaired[later_no - 1]["beat"] = replacement
+        try:
+            validate_outline_rows(repaired, registry, strict_repetition=True)
+            return repaired
+        except ValueError as exc:
+            prompt += "\\nRejected replacement: " + str(exc)[:300] + ". Rewrite only beat " + str(later_no) + " again."
+    return None
+
+
 def validate_outline_rows(rows, registry, strict_repetition=True):
     """Validate outline shape, page-beat length, cast coverage, and extra named people."""
     if not isinstance(rows, list) or len(rows) != 50:
@@ -2007,6 +2057,14 @@ clue discovery, argument, journey, or other event with slightly changed wording.
                         validate_outline_rows(rows, registry, strict_repetition=True)
                     except ValueError as exc:
                         last_outline_error = str(exc)
+                        if "near-identical" in last_outline_error or "repeat the same event" in last_outline_error:
+                            focused = repair_near_duplicate_outline_beats(
+                                rows, last_outline_error, registry, max_attempts=2
+                            )
+                            if focused is not None:
+                                parsed_outline = focused
+                                logging.info("Focused duplicate-beat repair passed all 50-beat outline gates.")
+                                break
                     else:
                         parsed_outline = rows
                         break
