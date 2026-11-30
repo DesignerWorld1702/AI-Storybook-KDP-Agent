@@ -341,6 +341,42 @@ def reference_guidance_for_images(reference_images):
 def cf_headers():
     return {"Authorization": f"Bearer {CF_TOKEN}", "Content-Type": "application/json"}
 
+def claude_text(prompt, max_tokens=7000):
+    """Primary story-writer via Anthropic Messages API; fail clearly without exposing secrets."""
+    api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("ANTHROPIC_API_KEY is not configured.")
+    model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5").strip()
+    response = requests.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        },
+        json={
+            "model": model,
+            "max_tokens": int(max_tokens),
+            "system": "You are the lead fiction writer for a cinematic illustrated storybook. Follow the user's requested format exactly. Return no extra commentary when structured output is requested.",
+            "messages": [{"role": "user", "content": prompt}],
+        },
+        timeout=240,
+    )
+    if not response.ok:
+        detail = response.text[:500].replace(api_key, "[REDACTED]")
+        raise RuntimeError(f"Claude writer API request failed ({response.status_code}): {detail}")
+    data = response.json()
+    text_parts = [
+        block.get("text", "") for block in data.get("content", [])
+        if isinstance(block, dict) and block.get("type") == "text"
+    ]
+    result = "\\n".join(text_parts).strip()
+    if not result:
+        raise RuntimeError("Claude writer returned an empty response.")
+    logging.info("Story writer: Claude (%s).", model)
+    return result
+
+
 def cf_text(prompt, max_tokens=7000):
     if not CF_ACCOUNT or not CF_TOKEN:
         raise RuntimeError("Cloudflare credentials missing. Edit the .env file first.")
@@ -1591,7 +1627,7 @@ def repair_outline_from_review(plan, outline, report):
             )
         try:
             repaired = extract_json(
-                cf_text(prompt, max_tokens=5200),
+                claude_text(prompt, max_tokens=5200),
                 "full outline repair after editorial rejection"
             )
         except (ValueError, TypeError) as exc:
@@ -1637,7 +1673,7 @@ def repair_outline_from_review(plan, outline, report):
                     "short_draft": description
                 }, ensure_ascii=False)
             )
-            expanded = cf_text(expansion_prompt, max_tokens=500).strip()
+            expanded = claude_text(expansion_prompt, max_tokens=500).strip()
             if 80 <= len(expanded.split()) <= 160:
                 description = expanded
             else:
@@ -1890,7 +1926,7 @@ Return one compact valid JSON object, no markdown, with these keys:
 }
 Before writing the metadata, invent one specific, original central crime or threat with a clear victim/stakes, a believable motive, a useful first clue, and a complete resolution. Avoid generic "web of corruption" plots with no concrete crime or evidence. The principal villain must be a real, consequential person connected to the central crime from the beginning; their full name should appear in the first act through a clue or known connection, even if their face is not yet seen. Supporting characters must have distinct, necessary roles in the case. Do not create a mysterious helper halfway through the story; every recurring person must be in the registry. Keep the registry concise and plot-driven: create only the characters the story genuinely needs. A typical story may have one to three protagonists, supporting roles as required, and a consequential antagonist; do not pad the cast to hit a fixed count. In real-world mode every character must be human and grounded; importance must be protagonist, supporting, or villain only (never creature). In fantasy mode add creatures only if they serve the plot. The 100-140 word description must name the protagonist and principal villain and describe the concrete crime, stakes, and resolved outcome. Never include an outline or extra keys.
 """
-        plan = extract_json(cf_text(metadata_prompt, max_tokens=2600), "compact book metadata and character registry")
+        plan = extract_json(claude_text(metadata_prompt, max_tokens=2600), "compact book metadata and character registry")
         if not isinstance(plan, dict):
             raise ValueError("Book metadata response was not a JSON object.")
         if not fantasy_mode:
@@ -1934,7 +1970,7 @@ Metadata:
                 if (not declared_villain or declared_villain not in registry_names or
                         len(villain_rows) != 1):
                     repaired_plan = extract_json(
-                        cf_text(villain_prompt, max_tokens=2200),
+                        claude_text(villain_prompt, max_tokens=2200),
                         "principal villain metadata repair"
                     )
                     if not isinstance(repaired_plan, dict):
@@ -2029,7 +2065,7 @@ clue discovery, argument, journey, or other event with slightly changed wording.
                            last_outline_error
                        ) if "Supporting character" in last_outline_error else "")
                 )
-            raw_outline = cf_text(retry_prompt, max_tokens=2400)
+            raw_outline = claude_text(retry_prompt, max_tokens=2400)
             rows = []
             for line in raw_outline.splitlines():
                 match = re.match(r"^\s*(\d{1,2})\s*[|.)-]\s*(.+?)\s*$", line)
@@ -2322,7 +2358,7 @@ Return exactly {last - first + 1} scenes, numbered {first} through {last}, in or
 No extra keys, no markdown fences, no text outside JSON.
 """
             batch_data = extract_json(
-                cf_text(batch_prompt, max_tokens=3000),
+                claude_text(batch_prompt, max_tokens=3000),
                 f"scene batch {first} through {last}"
             )
             batch_scenes = batch_data.get("scenes", [])
@@ -2425,7 +2461,7 @@ No extra keys, no markdown fences, no text outside JSON.
                     f"Scene to repair: {json.dumps(scene, ensure_ascii=False)}"
                 )
                 repaired = extract_json(
-                    cf_text(repair_prompt, max_tokens=1400),
+                    claude_text(repair_prompt, max_tokens=1400),
                     f"scene {number} canonical-name repair"
                 )
                 if not isinstance(repaired, dict):
