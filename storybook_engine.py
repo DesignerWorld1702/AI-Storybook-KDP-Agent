@@ -1998,7 +1998,8 @@ clue discovery, argument, journey, or other event with slightly changed wording.
                     "Compress any overlong beat into one short sentence; do not add detail. Keep all scene numbers and registered character names.\\n"
                     "The previous response was too long in these beats: " + last_outline_error + "\\n"
                 )
-            if outline_attempt > 1 and last_outline_error:\n                retry_prompt += (
+            if outline_attempt > 1 and last_outline_error:
+                retry_prompt += (
                     "\n\nREPAIR FEEDBACK FROM THE PREVIOUS OUTLINE (attempt "
                     + str(outline_attempt - 1) + "): "
                     + last_outline_error
