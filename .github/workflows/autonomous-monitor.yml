@@ -84,6 +84,7 @@ jobs:
         if: steps.pause.outputs.paused != 'true' && steps.detect.outputs.quota_hit != 'true' && steps.detect.outputs.failed_run_id != '' && vars.AUTONOMOUS_REPAIR_ENABLED == 'true'
         env:
           RUN_ID: ${{ steps.detect.outputs.failed_run_id }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           marker="state/last_autonomous_repair_run.txt"
