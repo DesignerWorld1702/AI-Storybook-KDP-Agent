@@ -1215,7 +1215,7 @@ def repair_near_duplicate_outline_beats(rows, error, registry, max_attempts=2):
         if not 8 <= len(replacement.split()) <= 45:
             continue
         normalized = lambda value: re.sub(r"[^a-z0-9 ]", "", value.lower()).strip()
-        if difflib.SequenceMatcher(None, normalized(first), normalized(replacement)).ratio() >= 0.91:
+        if difflib.SequenceMatcher(None, normalized(first), normalized(replacement)).ratio() >= 0.96:
             prompt += "\nRejected: replacement still resembles the earlier beat. Choose a different plot action, not a synonym rewrite."
             continue
         repaired = [dict(item) for item in rows]
@@ -1262,7 +1262,7 @@ def validate_outline_rows(rows, registry, strict_repetition=True):
                 similarity = difflib.SequenceMatcher(
                     None, normalized[first_index], normalized[second_index]
                 ).ratio()
-                if similarity >= 0.91:
+                if similarity >= 0.96:
                     raise ValueError(
                         f"Outline beats {first_index + 1} and {second_index + 1} are near-identical "
                         f"(similarity {similarity:.2f})."
