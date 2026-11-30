@@ -345,7 +345,8 @@ def claude_text(prompt, max_tokens=7000):
     """Primary story-writer via Anthropic Messages API; fail clearly without exposing secrets."""
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
-        raise RuntimeError("ANTHROPIC_API_KEY is not configured.")
+        logging.warning("ANTHROPIC_API_KEY missing; using Cloudflare text writer fallback.")
+        return cf_text(prompt, max_tokens=max_tokens)
     model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5").strip()
     response = requests.post(
         "https://api.anthropic.com/v1/messages",
@@ -364,7 +365,8 @@ def claude_text(prompt, max_tokens=7000):
     )
     if not response.ok:
         detail = response.text[:500].replace(api_key, "[REDACTED]")
-        raise RuntimeError(f"Claude writer API request failed ({response.status_code}): {detail}")
+        logging.warning("Claude writer API failed (%s); falling back to Cloudflare. Detail: %s", response.status_code, detail)
+        return cf_text(prompt, max_tokens=max_tokens)
     data = response.json()
     text_parts = [
         block.get("text", "") for block in data.get("content", [])
@@ -372,7 +374,8 @@ def claude_text(prompt, max_tokens=7000):
     ]
     result = "\\n".join(text_parts).strip()
     if not result:
-        raise RuntimeError("Claude writer returned an empty response.")
+        logging.warning("Claude returned empty content; falling back to Cloudflare writer.")
+        return cf_text(prompt, max_tokens=max_tokens)
     logging.info("Story writer: Claude (%s).", model)
     return result
 
@@ -1614,7 +1617,7 @@ def repair_outline_from_review(plan, outline, report):
         }, ensure_ascii=False)
     )
     last_error = None
-    for attempt in range(1, 6):
+    for attempt in range(1, 4):
         prompt = base_prompt
         if last_error:
             prompt += (
@@ -1686,7 +1689,7 @@ def repair_outline_from_review(plan, outline, report):
                     raise ValueError("Could not produce a complete readable description for the repaired story.")
         return repaired_outline, description
     raise ValueError(
-        "Automatic outline repair failed after 5 attempts: "
+        "Automatic outline repair failed after 3 attempts: "
         + (last_error or "the model did not return a valid outline")
     )
 
@@ -2025,7 +2028,7 @@ clue discovery, argument, journey, or other event with slightly changed wording.
 """
         last_outline_error = None
         parsed_outline = None
-        for outline_attempt in range(1, 8):
+        for outline_attempt in range(1, 5):
             retry_prompt = outline_prompt
             if outline_attempt > 1 and last_outline_error and "STRICT LENGTH ERROR" in last_outline_error:
                 retry_prompt += (
@@ -2145,7 +2148,7 @@ clue discovery, argument, journey, or other event with slightly changed wording.
                         )
             else:
                 last_outline_error = f"Expected 50 numbered lines; parsed {len(rows)}."
-            if outline_attempt < 7:
+            if outline_attempt < 4:
                 targeted_repetition = ""
                 near_match = re.search(
                     r"Outline beats (\d+) and (\d+) are near-identical",
@@ -2182,7 +2185,7 @@ Every registered supporting character must be necessary to the case; do not intr
 Do not add JSON, quotation marks, headings or explanatory text.
 """
         if parsed_outline is None:
-            raise ValueError(f"Outline generation failed after 7 attempts: {last_outline_error}")
+            raise ValueError(f"Outline generation failed after 4 attempts: {last_outline_error}")
         plan["outline"] = parsed_outline
         plan["character_bible"] = "\n".join(
             f'{item.get("name", "")}: {item.get("visual_bible", "")}'
