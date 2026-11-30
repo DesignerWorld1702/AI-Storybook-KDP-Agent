@@ -89,6 +89,9 @@ jobs:
           marker="state/last_autonomous_repair_run.txt"
           previous="$(cat "$marker" 2>/dev/null || true)"
           if [ "$previous" = "$RUN_ID" ]; then echo "Repair already dispatched for this run."; exit 0; fi
+          # Dispatch first. If dispatch fails, do not persist the marker so a later
+          # monitor can retry; only record the run after GitHub accepts the dispatch.
+          gh workflow run autonomous-repair.yml --ref main -f failed_run_id="$RUN_ID"
           mkdir -p state
           printf '%s\n' "$RUN_ID" > "$marker"
           git config user.name "github-actions[bot]"
@@ -96,7 +99,6 @@ jobs:
           git add "$marker"
           git commit -m "Record autonomous repair dispatch $RUN_ID"
           git push origin HEAD:main
-          gh workflow run autonomous-repair.yml --ref main -f failed_run_id="$RUN_ID"
       - name: Explain repair is disabled until configured
         if: steps.pause.outputs.paused != 'true' && steps.detect.outputs.quota_hit != 'true' && steps.detect.outputs.failed_run_id != '' && vars.AUTONOMOUS_REPAIR_ENABLED != 'true'
         run: echo "Automatic repair disabled. Configure repository variable AUTONOMOUS_REPAIR_ENABLED=true and secret OPENAI_API_KEY."
