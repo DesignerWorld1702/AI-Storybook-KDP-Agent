@@ -1992,7 +1992,13 @@ clue discovery, argument, journey, or other event with slightly changed wording.
         for outline_attempt in range(1, 8):
             retry_prompt = outline_prompt
             if outline_attempt > 1 and last_outline_error and "STRICT LENGTH ERROR" in last_outline_error:
-                retry_prompt += (\n                    "\\n\\nLENGTH-ONLY REPAIR: Return exactly 50 numbered lines, 01 | through 50 |. Each beat must be 8-45 words, one event only.\\n"\n                    "Do NOT write the full story, prose chapters, dialogue transcripts, explanations, or multiple scenes in one line.\\n"\n                    "Compress any overlong beat into one short sentence; do not add detail. Keep all scene numbers and registered character names.\\n"\n                    "The previous response was too long in these beats: " + last_outline_error + "\\n"\n                )\n            if outline_attempt > 1 and last_outline_error:\n                retry_prompt += (
+                retry_prompt += (
+                    "\\n\\nLENGTH-ONLY REPAIR: Return exactly 50 numbered lines, 01 | through 50 |. Each beat must be 8-45 words, one event only.\\n"
+                    "Do NOT write the full story, prose chapters, dialogue transcripts, explanations, or multiple scenes in one line.\\n"
+                    "Compress any overlong beat into one short sentence; do not add detail. Keep all scene numbers and registered character names.\\n"
+                    "The previous response was too long in these beats: " + last_outline_error + "\\n"
+                )
+            if outline_attempt > 1 and last_outline_error:\n                retry_prompt += (
                     "\n\nREPAIR FEEDBACK FROM THE PREVIOUS OUTLINE (attempt "
                     + str(outline_attempt - 1) + "): "
                     + last_outline_error
